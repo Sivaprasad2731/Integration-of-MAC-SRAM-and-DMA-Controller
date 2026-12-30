@@ -1,0 +1,78 @@
+`timescale 1ns / 1ps
+
+module mac_dma_sram_tb;
+
+    reg clk;
+    reg reset;
+    reg start;
+
+    wire done;
+    wire busy;
+    wire [15:0] acc;
+
+    // Synthesizable hardware top
+    mac_dma_sram_top DUT (
+        .clk(clk),
+        .reset(reset),
+        .start(start),
+        .done(done),
+        .busy(busy),
+        .acc(acc)
+    );
+
+    // Clock generation
+    initial begin
+        clk = 0;
+        forever #5 clk = ~clk;
+    end
+
+    // Test
+    initial begin
+
+        reset = 1'b1;
+        start = 1'b0;
+
+        #20;
+        reset = 1'b0;
+
+        @(negedge clk);
+        start = 1'b1;
+
+        @(negedge clk);
+        start = 1'b0;
+
+        wait(done == 1'b1);
+
+        #1;
+
+        $display("------------------------------------------");
+        $display("MAC + DMA + SRAM RESULTS");
+        $display("------------------------------------------");
+
+        $display("ACCUMULATOR = %0d", acc);
+        $display("RESULT MEMORY[40] = %h",
+                  DUT.SRAM.memory[40]);
+
+        if (acc !== 16'd31 ||
+            DUT.SRAM.memory[40] !== 32'd31) begin
+
+            $display("INTEGRATED TEST FAILED");
+            $stop;
+
+        end
+        else begin
+
+            $display("------------------------------------------");
+            $display("MAC + DMA + SRAM TEST PASSED");
+            $display("ACCUMULATED RESULT = 31");
+            $display("RESULT STORED IN SRAM");
+            $display("------------------------------------------");
+
+        end
+
+        #20;
+        $finish;
+
+    end
+
+endmodule
