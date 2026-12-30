@@ -1,0 +1,163 @@
+`timescale 1ns / 1ps
+
+module mac_dma_sram_top (
+    input clk,
+    input reset,
+    input start,
+
+    output reg done,
+    output wire busy,
+
+    output wire [15:0] acc
+);
+
+    // DMA interface
+    wire dma_rd;
+    wire dma_wr;
+    wire [7:0] dma_addr;
+    wire [31:0] dma_wdata;
+    wire [31:0] dma_rdata;
+    wire dma_mem_ready;
+    wire dma_done;
+    wire dma_busy;
+
+    // SRAM interface
+    wire [31:0] sram_rdata;
+    reg sram_write_en;
+    reg [7:0] sram_addr;
+    reg [31:0] sram_write_data;
+
+    // MAC interface
+    wire [7:0] mac_product;
+    wire mac_enable;
+
+    // Integration FSM
+    localparam IDLE         = 2'b00;
+    localparam DMA_RUNNING  = 2'b01;
+    localparam WRITE_RESULT = 2'b10;
+    localparam FINISH       = 2'b11;
+
+    reg [1:0] state;
+
+    // DMA Controller
+    dma_controller DMA (
+        .clk(clk),
+        .reset(reset),
+
+        .start(start),
+        .src_addr(8'd16),
+        .dst_addr(8'd32),
+        .transfer_len(8'd4),
+
+        .mem_rd(dma_rd),
+        .mem_wr(dma_wr),
+        .mem_addr(dma_addr),
+        .mem_wdata(dma_wdata),
+
+        .mem_rdata(dma_rdata),
+        .mem_ready(dma_mem_ready),
+
+        .done(dma_done),
+        .busy(dma_busy)
+    );
+
+    // SRAM
+    sram SRAM (
+        .clk(clk),
+
+        .read_en(dma_rd),
+        .write_en(sram_write_en),
+
+        .addr(sram_addr),
+        .write_data(sram_write_data),
+
+        .read_data(sram_rdata)
+    );
+
+    // DMA memory interface
+    assign dma_rdata = sram_rdata;
+    assign dma_mem_ready = 1'b1;
+
+    // MAC
+    macunit_top MAC (
+        .clk(clk),
+        .reset(reset),
+        .a(dma_rdata[7:4]),
+        .b(dma_rdata[3:0]),
+        .enable(mac_enable),
+        .clear_acc(1'b0),
+        .acc(acc),
+        .product(mac_product)
+    );
+
+    // MAC enabled when DMA reads source data
+    assign mac_enable = dma_rd && dma_mem_ready;
+
+    // SRAM write mux
+    always @(*) begin
+
+        sram_write_en   = 1'b0;
+        sram_addr       = dma_addr;
+        sram_write_data = dma_wdata;
+
+        // DMA destination write
+        if (dma_wr) begin
+            sram_write_en   = 1'b1;
+            sram_addr       = dma_addr;
+            sram_write_data = dma_wdata;
+        end
+
+        // Final accumulator write
+        if (state == WRITE_RESULT) begin
+            sram_write_en   = 1'b1;
+            sram_addr       = 8'd40;
+            sram_write_data = {16'd0, acc};
+        end
+
+    end
+
+    // Integration FSM
+    always @(posedge clk) begin
+
+        if (reset) begin
+            state <= IDLE;
+            done  <= 1'b0;
+        end
+
+        else begin
+
+            done <= 1'b0;
+
+            case (state)
+
+                IDLE: begin
+                    if (start)
+                        state <= DMA_RUNNING;
+                end
+
+                DMA_RUNNING: begin
+                    if (dma_done)
+                        state <= WRITE_RESULT;
+                end
+
+                WRITE_RESULT: begin
+                    state <= FINISH;
+                end
+
+                FINISH: begin
+                    done  <= 1'b1;
+                    state  <= IDLE;
+                end
+
+                default: begin
+                    state <= IDLE;
+                end
+
+            endcase
+        end
+    end
+
+    assign busy = dma_busy || (state == WRITE_RESULT);
+
+endmodule
+
