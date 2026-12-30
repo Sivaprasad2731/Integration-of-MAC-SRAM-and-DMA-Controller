@@ -1,0 +1,46 @@
+`timescale 1ns / 1ps
+
+module sram (
+    input clk,
+    input read_en,
+    input write_en,
+
+    input [7:0] addr,
+    input [31:0] write_data,
+
+    output reg [31:0] read_data
+);
+
+    // 256 x 32-bit memory
+    reg [31:0] memory [0:255];
+
+    integer i;
+
+    // Initialize memory for FPGA demonstration
+    initial begin
+        for (i = 0; i < 256; i = i + 1)
+            memory[i] = 32'd0;
+
+        // Operand pairs
+        memory[16] = 32'h00000014; // 1 x 4
+        memory[17] = 32'h00000042; // 4 x 2
+        memory[18] = 32'h00000033; // 3 x 3
+        memory[19] = 32'h00000025; // 2 x 5
+    end
+
+    // Synchronous write
+    always @(posedge clk) begin
+        if (write_en)
+            memory[addr] <= write_data;
+    end
+
+    // Asynchronous read
+    always @(*) begin
+        if (read_en)
+            read_data = memory[addr];
+        else
+            read_data = 32'd0;
+    end
+
+endmodule
+
